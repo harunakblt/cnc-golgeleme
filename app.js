@@ -81,7 +81,9 @@ function liveHTML(){
  '<p class="small muted" style="margin-top:15px">Telefonu kilitleyebilir veya başka uygulamaya geçebilirsin. Aktif süre, başlangıç saatinden hesaplanır.</p>';
 }
 function recordHTML(r){
- return '<div class="entry cat-'+safeCat(r.cat)+'"><div class="row spread"><div class="grow"><div class="entry-title"><span class="dot"></span>'+esc(r.name)+(r.active?' <span class="pill">Aktif</span>':'')+'</div><div class="entry-meta">'+time(r.start)+' – '+(r.active?'Devam ediyor':time(r.end))+'</div></div><span class="duration">'+duration(r.end-r.start)+'</span><button class="icon-btn" aria-label="Kaydı düzenle" data-edit="'+esc(r.id)+'">✎</button></div>'+(r.note?'<div class="note">'+esc(r.note)+'</div>':'')+'</div>';
+ const edit='<button class="icon-btn" aria-label="Kaydı düzenle" data-edit="'+esc(r.id)+'">✎</button>';
+ const actions=tab==='logs'?'<div class="row record-actions"><button type="button" class="button compact" data-edit="'+esc(r.id)+'">✎ Düzenle</button><button type="button" class="button danger compact" aria-label="Kaydı sil" data-record-delete="'+esc(r.id)+'">Sil</button></div>':'';
+ return '<div class="entry cat-'+safeCat(r.cat)+'"><div class="row spread"><div class="grow"><div class="entry-title"><span class="dot"></span>'+esc(r.name)+(r.active?' <span class="pill">Aktif</span>':'')+'</div><div class="entry-meta">'+time(r.start)+' – '+(r.active?'Devam ediyor':time(r.end))+'</div></div><span class="duration">'+duration(r.end-r.start)+'</span>'+(tab==='logs'?'':edit)+'</div>'+(r.note?'<div class="note">'+esc(r.note)+'</div>':'')+actions+'</div>';
 }
 function sessionSelector(s){return '<div class="field" style="margin-top:7px"><label for="sessionSelect">Gözlem / vardiya</label><select id="sessionSelect">'+state.sessions.slice().reverse().map(x=>'<option value="'+esc(x.id)+'" '+(s?.id===x.id?'selected':'')+'>'+date(x.start)+' '+time(x.start).slice(0,5)+' · '+esc(x.operator||'Operatör belirtilmedi')+(x.end===null?' (aktif)':'')+'</option>').join('')+'</select></div>'}
 function logsHTML(){
@@ -92,7 +94,7 @@ function logsHTML(){
  '<div class="field"><input id="logSearch" placeholder="Faaliyet veya not ara" value="'+esc(searchText)+'" /></div>'+
  '<div class="chips">'+[['all','Tümü'],...Object.entries(CATS)].map(([k,v])=>'<button class="chip '+(filter===k?'on':'')+'" data-filter="'+k+'">'+v+'</button>').join('')+'</div>'+
  '<section class="panel"><div class="row spread"><h2 class="heading">Faaliyet geçmişi</h2><span class="pill">'+rec.length+' kayıt</span></div><div id="recordList">'+(rec.length?rec.map(recordHTML).join(''):'<div class="empty">Eşleşen kayıt yok.</div>')+'</div></section>'+
- '<section class="panel"><div class="row spread"><h2 class="heading">Vardiya notları</h2><button class="button compact" data-action="generalNote">＋ Not</button></div>'+(notes.length?notes.map(n=>'<div class="entry"><div class="row spread"><span class="small muted">'+time(n.time)+' · '+date(n.time)+'</span><button class="icon-btn" data-note-edit="'+esc(n.id)+'" aria-label="Notu düzenle">✎</button></div><div class="note">'+esc(n.text)+'</div></div>').join(''):'<div class="empty">Henüz vardiya notu yok.</div>')+'</section>';
+ '<section class="panel"><div class="row spread"><h2 class="heading">Vardiya notları</h2><button class="button compact" data-action="generalNote">＋ Not</button></div>'+(notes.length?notes.map(n=>'<div class="entry"><div class="row spread"><span class="small muted">'+time(n.time)+' · '+date(n.time)+'</span><div class="row note-actions"><button class="icon-btn" data-note-edit="'+esc(n.id)+'" aria-label="Notu düzenle">✎</button><button type="button" class="button danger compact" data-note-delete="'+esc(n.id)+'" aria-label="Notu sil">Sil</button></div></div><div class="note">'+esc(n.text)+'</div></div>').join(''):'<div class="empty">Henüz vardiya notu yok.</div>')+'</section>';
 }
 function reportHTML(){
  const s=viewed();if(!s)return '<h1>Vardiya analizi</h1><section class="panel" style="margin-top:14px"><div class="empty"><b>Henüz veri yok</b>Gözlem başladıktan sonra süre analizi burada oluşacak.</div>'+button('Gözleme dön','openLive','primary full')+'</section>';
@@ -144,6 +146,26 @@ function editRecord(id){
  modal('Kaydı düzenle','<p class="small muted">'+date(r.start)+' · '+time(r.start)+' – '+(r.end===null?'Aktif':time(r.end))+'</p>'+field('Faaliyet','<select id="editActivity"><option value="">Mevcut: '+esc(r.name)+'</option>'+opts+'</select>')+field('Kategori','<select id="editCat">'+catOptions(r.cat)+'</select>')+field('Not / açıklama','<textarea id="editNote" maxlength="3000">'+esc(r.note)+'</textarea>'),'Kaydet',()=>{const a=state.activities.find(a=>a.id===val('editActivity'));if(a)Object.assign(r,{activityId:a.id,name:a.name,code:a.code});r.cat=val('editCat');r.note=val('editNote');save();render();toast('Kayıt güncellendi')});
  $('editActivity').value='';$('editActivity').onchange=()=>{const a=state.activities.find(a=>a.id===val('editActivity'));if(a)$('editCat').value=a.cat};
 }
+function confirmRecordDelete(id){
+ const s=viewed();if(!s)return;const active=s.active?.id===id,r=active?s.active:s.records.find(r=>r.id===id);if(!r)return;
+ const sessionId=s.id,snapshotDuration=duration((r.end??ts())-r.start);
+ const body='<p><b>'+esc(r.name)+'</b><br><span class="muted">'+date(r.start)+' · '+time(r.start)+' · '+snapshotDuration+'</span></p><p>Bu faaliyet kaydı ve varsa notu kalıcı olarak silinecek. Silinen süre analizde kayıtsız süre olarak kalır; vardiya süresi değişmez.</p>'+(active?'<div class="notice">Bu aktif kayıt. Silince mevcut faaliyet sayacı durur; vardiya açık kalır. Yeni bir faaliyet seçerek kayda devam edebilirsin.</div>':'');
+ modal('Faaliyet kaydını sil',body,'Sil',()=>{
+  const target=state.sessions.find(x=>x.id===sessionId);if(!target)throw Error('Vardiya artık bulunamadı.');
+  if(target.active?.id===id)target.active=null;
+  else {const i=target.records.findIndex(x=>x.id===id);if(i<0)throw Error('Kayıt artık bulunamadı.');target.records.splice(i,1)}
+  save();render();if(storageOK)toast('Faaliyet kaydı silindi.');
+ });
+ const submit=$('modalActions').querySelector('button[type="submit"]');if(submit){submit.classList.remove('primary');submit.classList.add('danger')}
+}
+function confirmNoteDelete(id){
+ const s=viewed(),n=s?.notes.find(x=>x.id===id);if(!n)return;const sessionId=s.id;
+ modal('Vardiya notunu sil','<p class="small muted">'+date(n.time)+' · '+time(n.time)+'</p><div class="note-preview">'+esc(n.text)+'</div><p>Bu not kalıcı olarak silinecek. Faaliyet kayıtları ve süreleri değişmez.</p>','Sil',()=>{
+  const target=state.sessions.find(x=>x.id===sessionId);if(!target)throw Error('Vardiya artık bulunamadı.');
+  const i=target.notes.findIndex(x=>x.id===id);if(i<0)throw Error('Not artık bulunamadı.');target.notes.splice(i,1);save();render();if(storageOK)toast('Vardiya notu silindi.');
+ });
+ const submit=$('modalActions').querySelector('button[type="submit"]');if(submit){submit.classList.remove('primary');submit.classList.add('danger')}
+}
 function csvCell(x){let s=String(x??'');if(/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 function download(filename,text,type){const blob=new Blob([text],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 function exportCSV(){const s=viewed();if(!s)return toast('Aktarılacak vardiya yok');let rows=[['Operatör','Gözlemci','Vardiya','Tarih','Başlangıç','Bitiş','Faaliyet','Kategori','Süre (sn)','Süre (dk)','Not','Durum']];getRecords(s).forEach(r=>rows.push([s.operator,s.observer,s.shift,date(r.start),time(r.start),time(r.end),r.name,CATS[r.cat],Math.floor((r.end-r.start)/1000),((r.end-r.start)/60000).toFixed(2).replace('.',','),r.note,r.active?'Aktif':'Tamamlandı']));s.notes.forEach(n=>rows.push([s.operator,s.observer,s.shift,date(n.time),time(n.time),'','Vardiya notu','','','',n.text,'Not']));download('Vardiya_'+new Date(s.start).toISOString().slice(0,10)+'.csv','\uFEFF'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8');toast('CSV dosyası hazır')}
@@ -156,6 +178,8 @@ document.addEventListener('click',e=>{
  if(b.dataset.tab){viewId=current()?.id||viewId;changeTab(b.dataset.tab);return}
  if(b.dataset.activity){switchActivity(b.dataset.activity);return}
  if(b.dataset.edit){editRecord(b.dataset.edit);return}
+ if(b.dataset.recordDelete){confirmRecordDelete(b.dataset.recordDelete);return}
+ if(b.dataset.noteDelete){confirmNoteDelete(b.dataset.noteDelete);return}
  if(b.dataset.filter){filter=b.dataset.filter;render();return}
  if(b.dataset.activityEdit){addActivity(state.activities.find(x=>x.id===b.dataset.activityEdit));return}
  if(b.dataset.noteEdit){const s=viewed();noteDialog({session:s,existingNote:s.notes.find(n=>n.id===b.dataset.noteEdit),general:true});return}
