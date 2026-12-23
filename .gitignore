@@ -1,0 +1,6 @@
+*.csv
+Vardiya_Yedek_*.json
+*.log
+.env
+.env.*
+.DS_Store
