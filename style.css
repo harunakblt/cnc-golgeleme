@@ -7,3 +7,12 @@
 .record-actions{justify-content:flex-end;margin-top:9px;gap:8px}.record-actions .button,.note-actions .button{min-height:40px;min-width:46px}.note-actions{flex:none;gap:7px}.note-preview{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:10px;background:#f3f6f9;max-height:160px;overflow:auto}
 
 .session-select-head{margin-bottom:6px}.session-select-head label{margin-bottom:0}.session-actions{gap:7px;flex:none}.session-actions .button,.session-select-head .button{min-height:40px}
+
+/* Kullanıcıya özel kategori ve faaliyet görünümü */
+.symbol{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--tint,#edf2f8);color:var(--cat,#234f87);font-size:21px;line-height:1;overflow:hidden}
+.activity{border-left:4px solid var(--cat,#234f87);gap:9px}.activity.active{border-width:2px 2px 2px 4px;padding:9px 11px}.activity .sub{overflow-wrap:anywhere}.activity .name{display:block}.activity-grid>.empty{grid-column:1/-1}
+.manager-entry .grow{overflow-wrap:anywhere}.manager-actions{gap:5px;flex:none}.manager-actions .button{padding:7px 9px;min-height:40px;font-size:13px}
+.appearance-preview{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-left:4px solid var(--cat,#234f87);border-radius:12px;overflow-wrap:anywhere;min-width:0}
+.icon-picker{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:0 0 9px}.icon-choice{background:#f3f6f9;border:1px solid var(--line);border-radius:9px;min-height:40px;font-size:20px;line-height:1;padding:3px;min-width:0}.icon-choice.picked{background:#dce8f9;border:2px solid #24588a}
+.field .color-row input[type=color]{padding:3px;width:65px;min-height:43px;flex:none;cursor:pointer}.field .inherit-label{display:flex;align-items:center;gap:7px;font-weight:500;margin-bottom:9px}.field .inherit-label input{display:inline-block;width:18px;height:18px;min-height:0;margin:0}
+@media(max-width:400px){.activity{padding:8px;gap:7px}.activity.active{padding:7px}.activity .symbol{width:31px;height:31px;font-size:18px}.manager-entry>.row{gap:8px;flex-wrap:wrap}.manager-entry .grow{min-width:110px}.manager-actions{margin-left:auto}.icon-picker{grid-template-columns:repeat(6,minmax(0,1fr))}.icon-choice{min-height:39px}}
