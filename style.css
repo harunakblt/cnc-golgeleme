@@ -5,3 +5,5 @@
 @media(max-width:619px){header{padding:12px 14px}.mark{width:36px;height:36px}main{padding-top:12px}.hero{padding:14px}.hero .active-title{margin-top:9px;font-size:18px}.timer{font-size:48px;margin-bottom:5px}.hero-meta{margin-top:10px;padding-top:9px}.hero-meta b{font-size:16px}.hero .button{min-height:42px;padding:9px}.hero .row[style*="margin-top:14px"]{margin-top:10px!important}.section-title{margin-top:13px}.activity{min-height:62px}}
 
 .record-actions{justify-content:flex-end;margin-top:9px;gap:8px}.record-actions .button,.note-actions .button{min-height:40px;min-width:46px}.note-actions{flex:none;gap:7px}.note-preview{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:10px;background:#f3f6f9;max-height:160px;overflow:auto}
+
+.session-select-head{margin-bottom:6px}.session-select-head label{margin-bottom:0}.session-actions{gap:7px;flex:none}.session-actions .button,.session-select-head .button{min-height:40px}

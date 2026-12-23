@@ -7,6 +7,7 @@ CNC operatörlerinin vardiya boyunca faaliyetlerini tek dokunuşla kaydetmek ve 
 - Yeni faaliyet ve kategori eklenebilir, notlar kaydedilebilir.
 - Vardiya analizi, CSV dışa aktarma ve JSON yedekleme vardır.
 - Kayıtlar ekranından faaliyet kayıtları ve vardiya notları onay alınarak silinebilir. Silinen faaliyet süreleri analizde kayıtsız süre olarak kalır.
+- Geçmiş vardiyalar ve Kayıtlar/Analiz ekranlarındaki tamamlanmış vardiyalar, tüm kayıtları ve notlarıyla birlikte onaylı olarak silinebilir; aktif vardiya önce bitirilmelidir.
 - Veriler yerel tarayıcı depolamasında kalır. Sunucu veritabanı veya kullanıcı hesabı gerekmez.
 
 ## Yayınlama
