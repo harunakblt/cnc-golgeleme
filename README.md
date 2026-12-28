@@ -6,7 +6,8 @@ CNC operatörlerinin vardiya boyunca faaliyetlerini tek dokunuşla kaydetmek ve 
 - Kayıtlar düzenlenebilir; tamamlanmış kaydın başlangıç/bitiş saatleri vardiya sınırlarında ve çakışmasız olarak değiştirilebilir. Analiz kayıtlar üzerinden yeniden hesaplanır.
 - Uygulama kapalıyken geçen süre başlangıç saatinden hesaplanır.
 - Ayarlar bölümünden kategori ve faaliyet eklenebilir, düzenlenebilir veya kaldırılabilir. Renk ve simge özelleştirilebilir; kısa kod kullanılmaz.
-- Kategorilerin analiz türü üretken, gerekli destek, kayıp, planlı mola veya diğer olarak seçilebilir. Faaliyetler kategori rengini/simgesini kullanabilir ya da ayrı görünüm alabilir.
+- Analiz türleri Ayarlar bölümünde adı, rengi ve verimlilik hesabındaki karşılığı ile eklenebilir, düzenlenebilir veya silinebilir. Yalın üretim için Değer katan, Değer katmayan ve İsraf türleri isteğe bağlı eklenebilir. Kategorilere özel analiz türü atanır; analiz ekranında ve CSV’de analiz türüne göre toplam ve yüzde gösterilir. Eski sınıflandırmalar varsayılan olarak korunur, düzenlerken eski ve aktif kayıtların da sınıflandırmasını güncellemek seçilebilir.
+- Kategorilerde analiz türü kullanıcı tarafından oluşturulan türlerden seçilir. Faaliyetler kategori rengini/simgesini kullanabilir ya da ayrı görünüm alabilir.
 - Önceki kayıtlar, faaliyet ve kategori ayarları değiştirilse veya kaldırıldıktan sonra da korunur; eski JSON yedekleri otomatik dönüştürülür.
 - CSV dışa aktarma tek dosyada faaliyet kayıtları, notlar, vardiya özeti, kategori dağılımı, faaliyet toplamları ve üretken + destek oranını içerir. JSON yedekleme de vardır.
 - Alt menü ekranın altında kalır; yalnızca içerik alanı kaydırılır.

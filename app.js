@@ -1,6 +1,14 @@
 'use strict';
 const KEY='vardiya-cnc-local-v1';
 const ROLES={work:'Üretken',support:'Gerekli destek',loss:'Kayıp / duruş',break:'Planlı mola',other:'Diğer'};
+const ROLE_COLORS={work:'#11765e',support:'#24588a',loss:'#ad3d35',break:'#727784',other:'#946317'};
+const DEFAULT_TYPES=Object.entries(ROLES).map(([id,name])=>({id,name,role:id,color:ROLE_COLORS[id]}));
+const LEAN_TYPES=[{name:'Değer katan',role:'work',color:'#11765e'},{name:'Değer katmayan',role:'other',color:'#946317'},{name:'İsraf',role:'loss',color:'#ad3d35'}];
+const defaultType=role=>DEFAULT_TYPES.find(t=>t.role===role)||DEFAULT_TYPES.at(-1);
+const typeSnapshot=t=>({id:t.id,name:t.name,role:t.role,color:t.color});
+const categoryType=c=>c.analysisType||defaultType(c.role);
+const assignType=(c,t)=>Object.assign(c,{role:t.role,analysisType:typeSnapshot(t)});
+const typeKey=t=>JSON.stringify([t.id,t.name,t.role]);
 const DEFAULT_CATEGORIES=[
  {id:'work',name:'Üretken',role:'work',color:'#11765e',icon:'⚙️'},
  {id:'support',name:'Destek',role:'support',color:'#24588a',icon:'🛠️'},
@@ -16,7 +24,7 @@ const INITIAL=[
  ['approval','Onay bekleme','loss','⏳'],['search','Ekipman arama','loss','🔍'],
  ['talk','İş iletişimi','support','💬'],['break','Mola','break','☕'],['other','Diğer faaliyet','other','📋']
 ].map(([id,name,cat,icon])=>({id,name,cat,icon,color:''}));
-const fresh=()=>({version:2,categories:DEFAULT_CATEGORIES.map(x=>({...x})),activities:INITIAL.map(x=>({...x})),machines:['Genel'],selectedMachine:'Genel',profile:{operator:'',observer:'',shift:''},sessions:[],currentId:null});
+const fresh=()=>({version:3,analysisTypes:DEFAULT_TYPES.map(typeSnapshot),categories:DEFAULT_CATEGORIES.map(x=>assignType({...x},defaultType(x.role))),activities:INITIAL.map(x=>({...x})),machines:['Genel'],selectedMachine:'Genel',profile:{operator:'',observer:'',shift:''},sessions:[],currentId:null});
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
@@ -29,9 +37,13 @@ const activityVisual=a=>({color:a.color||category(a.cat).color,icon:a.icon||cate
 const recordVisual=r=>({color:r.color||recordCat(r).color,icon:r.icon||recordCat(r).icon});
 const paint=c=>'style="--cat:'+(colorOK(c)?c:'#946317')+';--tint:'+(colorOK(c)?c:'#946317')+'19"';
 const symbol=(icon)=>'<span class="symbol" aria-hidden="true">'+esc(icon||'●')+'</span>';
-const categoryKey=c=>JSON.stringify([c.id,c.name,c.role]);
-const snapshot=c=>({id:c.id,name:c.name,role:c.role,color:c.color,icon:c.icon});
-const roleOptions=selected=>Object.entries(ROLES).map(([k,v])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+esc(v)+'</option>').join('');
+const categoryKey=c=>JSON.stringify([c.id,c.name,typeKey(categoryType(c))]);
+const snapshot=c=>({id:c.id,name:c.name,role:c.role,color:c.color,icon:c.icon,analysisType:typeSnapshot(categoryType(c))});
+const roleOptions=selected=>Object.entries(ROLES).map(([k,v])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+esc(v)+(k==='other'?' (üretken süreye eklenmez)':'')+'</option>').join('');
+const typeOptions=selected=>state.analysisTypes.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===selected?'selected':'')+'>'+esc(t.name)+'</option>').join('');
+const allStoredRecords=()=>state.sessions.flatMap(s=>[...s.records,...(s.active?[s.active]:[])]);
+function reclassifyRecords(predicate,t){let count=0;for(const r of allStoredRecords())if(predicate(r)){assignType(r.categorySnapshot,t);count++}return count}
+
 
 const ts=()=>Date.now();
 const time=t=>Number.isFinite(t)?new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
@@ -39,7 +51,7 @@ const date=t=>Number.isFinite(t)?new Date(t).toLocaleDateString('tr-TR',{day:'2-
 const duration=ms=>{let x=Math.max(0,Math.floor(ms/1000)||0);return [Math.floor(x/3600),Math.floor(x%3600/60),x%60].map(n=>String(n).padStart(2,'0')).join(':')};
 const mins=ms=>{let s=Math.max(0,Math.round(ms/1000)||0);return s>=3600?Math.floor(s/3600)+' sa '+Math.floor(s%3600/60)+' dk':s>=60?Math.floor(s/60)+' dk '+s%60+' sn':s+' sn'};
 function validateState(d){
- if(!d||![1,2].includes(d.version)||!Array.isArray(d.activities)||!Array.isArray(d.machines)||!Array.isArray(d.sessions)||!d.profile||typeof d.profile!=='object')throw Error('Dosya biçimi geçersiz.');
+ if(!d||![1,2,3].includes(d.version)||!Array.isArray(d.activities)||!Array.isArray(d.machines)||!Array.isArray(d.sessions)||!d.profile||typeof d.profile!=='object')throw Error('Dosya biçimi geçersiz.');
  if(d.version===1){
   const legacyCat=id=>DEFAULT_CATEGORIES.find(c=>c.id===id);
   if(d.activities.some(a=>!a||typeof a.id!=='string'||typeof a.name!=='string'||!legacyCat(a.cat)))throw Error('Faaliyetler geçersiz.');
@@ -54,8 +66,26 @@ function validateState(d){
   }
   d.version=2;
  }
- const validCat=c=>c&&typeof c.id==='string'&&c.id.length>0&&typeof c.name==='string'&&c.name.trim()&&Object.hasOwn(ROLES,c.role)&&colorOK(c.color)&&iconOK(c.icon)&&c.icon.trim();
- if(!Array.isArray(d.categories)||d.categories.some(c=>!validCat(c))||new Set(d.categories.map(c=>c.id)).size!==d.categories.length)throw Error('Kategoriler geçersiz.');
+ if(d.version===2){
+  if(!Array.isArray(d.categories))throw Error('Kategoriler geçersiz.');
+  d.analysisTypes=DEFAULT_TYPES.map(typeSnapshot);
+  for(const c of d.categories){if(!c||!Object.hasOwn(ROLES,c.role))throw Error('Kategori geçersiz.');assignType(c,defaultType(c.role))}
+  for(const sess of d.sessions){
+   if(!sess||!Array.isArray(sess.records))throw Error('Vardiya kayıtları geçersiz.');
+   for(const r of [...sess.records,...(sess.active?[sess.active]:[])]){
+    const c=r?.categorySnapshot;if(!c||!Object.hasOwn(ROLES,c.role))throw Error('Vardiya kayıtları geçersiz.');
+    assignType(c,defaultType(c.role));
+   }
+  }
+  d.version=3;
+ }
+ const validType=t=>t&&typeof t.id==='string'&&t.id.length>0&&typeof t.name==='string'&&t.name.trim()&&Object.hasOwn(ROLES,t.role)&&colorOK(t.color);
+ if(!Array.isArray(d.analysisTypes)||d.analysisTypes.some(t=>!validType(t))||new Set(d.analysisTypes.map(t=>t.id)).size!==d.analysisTypes.length)throw Error('Analiz türleri geçersiz.');
+ const validCat=c=>c&&typeof c.id==='string'&&c.id.length>0&&typeof c.name==='string'&&c.name.trim()&&Object.hasOwn(ROLES,c.role)&&colorOK(c.color)&&iconOK(c.icon)&&c.icon.trim()&&validType(c.analysisType)&&c.role===c.analysisType.role;
+ if(!Array.isArray(d.categories)||d.categories.some(c=>!validCat(c)||!d.analysisTypes.some(t=>t.id===c.analysisType.id))||new Set(d.categories.map(c=>c.id)).size!==d.categories.length)throw Error('Kategoriler geçersiz.');
+ // Current category definitions always follow their selected type (historical snapshots stay independent).
+ for(const c of d.categories)assignType(c,d.analysisTypes.find(t=>t.id===c.analysisType.id));
+
  if(d.activities.some(a=>!a||typeof a.id!=='string'||typeof a.name!=='string'||!a.name.trim()||!d.categories.some(c=>c.id===a.cat)||!(a.color===''||colorOK(a.color))||!iconOK(a.icon)))throw Error('Faaliyetler geçersiz.');
  if(new Set(d.activities.map(a=>a.id)).size!==d.activities.length||!d.machines.length||d.machines.some(m=>typeof m!=='string'||!m.trim()))throw Error('Ayarlar geçersiz.');
  const validRecord=r=>r&&typeof r.id==='string'&&typeof r.name==='string'&&typeof r.machine==='string'&&validCat(r.categorySnapshot)&&r.categorySnapshot.id===r.cat&&colorOK(r.color)&&iconOK(r.icon)&&Number.isFinite(r.start)&&(r.end===null||Number.isFinite(r.end)&&r.end>=r.start)&&typeof r.note==='string';
@@ -85,19 +115,22 @@ function switchActivity(activityId,t=ts()){
 function stopSession(){const s=current();if(!s)return;const t=Math.max(ts(),s.start,s.active?.start??0,s.records.at(-1)?.end??0);closeActivity(s,t);s.end=t;state.currentId=null;viewId=s.id;save();tab='report';render();toast('Vardiya tamamlandı ve kaydedildi.')}
 function getRecords(s,now=ts()){return s?[...s.records,...(s.active?[{...s.active,end:Math.max(now,s.active.start),active:true}]:[])]:[]}
 function stat(s,now=ts()){
- const records=getRecords(s,now),totals=Object.fromEntries(Object.keys(ROLES).map(k=>[k,0])),groups=new Map(),by=new Map();
+ const records=getRecords(s,now),totals=Object.fromEntries(Object.keys(ROLES).map(k=>[k,0])),groups=new Map(),types=new Map(),by=new Map();
  for(const r of records){
-  const ms=Math.max(0,r.end-r.start),c=recordCat(r),ck=categoryKey(c);totals[c.role]+=ms;
+  const ms=Math.max(0,r.end-r.start),c=recordCat(r),t=categoryType(c),ck=categoryKey(c),tk=typeKey(t);totals[t.role]+=ms;
   const group=groups.get(ck)||{...c,ms:0};group.ms+=ms;groups.set(ck,group);
-  const key=JSON.stringify([r.name,ck]),b=by.get(key)||{name:r.name,category:c.name,role:c.role,...recordVisual(r),ms:0,count:0};b.ms+=ms;b.count++;by.set(key,b);
+  const typeGroup=types.get(tk)||{...t,ms:0,count:0};typeGroup.ms+=ms;typeGroup.count++;types.set(tk,typeGroup);
+  const key=JSON.stringify([r.name,ck]),b=by.get(key)||{name:r.name,category:c.name,role:t.role,analysisName:t.name,...recordVisual(r),ms:0,count:0};b.ms+=ms;b.count++;by.set(key,b);
  }
  for(const c of state.categories){const k=categoryKey(c);if(!groups.has(k))groups.set(k,{...c,ms:0})}
+ for(const t of state.analysisTypes){const k=typeKey(t);if(!types.has(k))types.set(k,{...t,ms:0,count:0})}
  const logged=Object.values(totals).reduce((a,b)=>a+b,0),total=s?Math.max(0,(s.end??now)-s.start):0,unlogged=Math.max(0,total-logged),available=Math.max(0,total-totals.break);
  const ratio=available?Math.min(100,100*(totals.work+totals.support)/available):0;
- return {records,totals,groups:[...groups.values()],logged,total,unlogged,available,ratio,by:[...by.values()].sort((a,b)=>b.ms-a.ms)};
+ return {records,totals,groups:[...groups.values()],types:[...types.values()].sort((a,b)=>b.ms-a.ms),logged,total,unlogged,available,ratio,by:[...by.values()].sort((a,b)=>b.ms-a.ms)};
 }
 const catOptions=(selected='')=>state.categories.map(c=>'<option value="'+esc(c.id)+'" '+(selected===c.id?'selected':'')+'>'+esc(c.name)+'</option>').join('');
 const logCategories=s=>[...new Map([...getRecords(s).map(recordCat),...state.categories].map(c=>[categoryKey(c),c])).entries()];
+const logCategoryLabels=s=>{const entries=logCategories(s),counts=new Map();for(const [,c] of entries)counts.set(c.name,(counts.get(c.name)||0)+1);return entries.map(([k,c])=>[k,c.name+(counts.get(c.name)>1?' · '+categoryType(c).name:'')])};
 const matchesFilter=r=>filter==='all'||categoryKey(recordCat(r))===filter;
 const field=(label,content)=>'<div class="field"><label>'+label+'</label>'+content+'</div>';
 const button=(label,action,classes='')=>'<button type="button" class="button '+classes+'" data-action="'+action+'">'+label+'</button>';
@@ -126,7 +159,7 @@ function liveHTML(){
 }
 function recordHTML(r){
  const actions='<div class="row record-actions"><button type="button" class="button compact" data-edit="'+esc(r.id)+'">'+(r.active?'✎ Faaliyeti düzelt':'✎ Düzenle')+'</button><button type="button" class="button danger compact" aria-label="Kaydı sil" data-record-delete="'+esc(r.id)+'">Sil</button></div>';
- return '<div class="entry" '+paint(recordVisual(r).color)+'><div class="row spread"><div class="grow"><div class="entry-title"><span class="dot"></span>'+esc(recordVisual(r).icon)+' '+esc(r.name)+(r.active?' <span class="pill">Aktif</span>':'')+'</div><div class="entry-meta">'+date(r.start)+' · '+time(r.start)+' – '+(r.active?'Devam ediyor':time(r.end))+' · '+esc(recordCat(r).name)+'</div></div><span class="duration"'+(r.active?' data-live-duration="'+r.start+'"':'')+'>'+duration(r.end-r.start)+'</span></div>'+(r.note?'<div class="note">'+esc(r.note)+'</div>':'')+actions+'</div>';
+ return '<div class="entry" '+paint(recordVisual(r).color)+'><div class="row spread"><div class="grow"><div class="entry-title"><span class="dot"></span>'+esc(recordVisual(r).icon)+' '+esc(r.name)+(r.active?' <span class="pill">Aktif</span>':'')+'</div><div class="entry-meta">'+date(r.start)+' · '+time(r.start)+' – '+(r.active?'Devam ediyor':time(r.end))+' · '+esc(recordCat(r).name)+' · '+esc(categoryType(recordCat(r)).name)+'</div></div><span class="duration"'+(r.active?' data-live-duration="'+r.start+'"':'')+'>'+duration(r.end-r.start)+'</span></div>'+(r.note?'<div class="note">'+esc(r.note)+'</div>':'')+actions+'</div>';
 }
 function sessionSelector(s){return '<div class="field" style="margin-top:7px"><div class="row spread session-select-head"><label for="sessionSelect">Gözlem / vardiya</label>'+(s&&s.end!==null?'<button type="button" class="button danger compact" data-session-delete="'+esc(s.id)+'">Vardiyayı sil</button>':'')+'</div><select id="sessionSelect">'+state.sessions.slice().reverse().map(x=>'<option value="'+esc(x.id)+'" '+(s?.id===x.id?'selected':'')+'>'+date(x.start)+' '+time(x.start).slice(0,5)+' · '+esc(x.operator||'Operatör belirtilmedi')+(x.end===null?' (aktif)':'')+'</option>').join('')+'</select></div>'}
 function logsHTML(){
@@ -135,7 +168,7 @@ function logsHTML(){
  const notes=s.notes.slice().reverse().filter(n=>!searchText||n.text.toLocaleLowerCase('tr-TR').includes(searchText.toLocaleLowerCase('tr-TR')));
  return '<div class="row spread"><h1>Kayıtlar</h1>'+button('CSV + analiz','exportCSV','compact')+'</div>'+sessionSelector(s)+
  '<div class="field"><input id="logSearch" placeholder="Faaliyet veya not ara" value="'+esc(searchText)+'" /></div>'+
- '<div class="chips">'+[['all','Tümü'],...logCategories(s).map(([k,c])=>[k,c.name])].map(([k,v])=>'<button class="chip '+(filter===k?'on':'')+'" data-filter="'+esc(k)+'">'+esc(v)+'</button>').join('')+'</div>'+
+ '<div class="chips">'+[['all','Tümü'],...logCategoryLabels(s)].map(([k,v])=>'<button class="chip '+(filter===k?'on':'')+'" data-filter="'+esc(k)+'">'+esc(v)+'</button>').join('')+'</div>'+
  '<section class="panel"><div class="row spread"><h2 class="heading">Faaliyet geçmişi</h2><span class="pill">'+rec.length+' kayıt</span></div><div id="recordList">'+(rec.length?rec.map(recordHTML).join(''):'<div class="empty">Eşleşen kayıt yok.</div>')+'</div></section>'+
  '<section class="panel"><div class="row spread"><h2 class="heading">Vardiya notları</h2><button class="button compact" data-action="generalNote">＋ Not</button></div>'+(notes.length?notes.map(n=>'<div class="entry"><div class="row spread"><span class="small muted">'+time(n.time)+' · '+date(n.time)+'</span><div class="row note-actions"><button class="icon-btn" data-note-edit="'+esc(n.id)+'" aria-label="Notu düzenle">✎</button><button type="button" class="button danger compact" data-note-delete="'+esc(n.id)+'" aria-label="Notu sil">Sil</button></div></div><div class="note">'+esc(n.text)+'</div></div>').join(''):'<div class="empty">Henüz vardiya notu yok.</div>')+'</section>';
 }
@@ -145,16 +178,19 @@ function reportHTML(){
  const ratio=d.ratio;
  return '<div class="row spread"><h1>Vardiya analizi</h1>'+button('CSV + analiz','exportCSV','compact')+'</div>'+sessionSelector(s)+
  '<section class="panel"><div class="row spread"><h2 class="heading">Özet</h2><span class="pill">'+(s.end?'Tamamlandı':'Devam ediyor')+'</span></div><div class="report-grid" style="margin-top:12px"><div class="stat"><span class="small muted">Toplam süre</span><b>'+mins(d.total)+'</b></div><div class="stat"><span class="small muted">Gözlenen süre</span><b>'+mins(d.logged)+'</b></div><div class="stat"><span class="small muted">Kayıp / duruş</span><b style="color:#ad3d35">'+mins(d.totals.loss)+'</b></div><div class="stat"><span class="small muted">Faaliyet / not</span><b>'+d.records.length+' / '+notesCount(s)+'</b></div></div><div class="divider"></div><span class="label">Üretken + gerekli destek oranı</span><div style="font-size:30px;font-weight:800;margin-top:4px">'+ratio.toLocaleString('tr-TR',{maximumFractionDigits:1})+'%</div><p class="small muted">Üretken ve destek faaliyetleri / (vardiya süresi − planlı mola). Kayıtsız ve diğer süreler paya dahil değildir; bu oran makine OEE değeri değildir.</p></section>'+
- '<section class="panel"><h2 class="heading">Zaman dağılımı</h2><div class="stackbar">'+d.groups.filter(c=>c.ms>0).map(c=>'<span style="background:'+c.color+';width:'+c.ms/denom*100+'%" title="'+esc(c.name)+'"></span>').join('')+'</div>'+
- d.groups.map(c=>'<div class="reportline" '+paint(c.color)+'><div class="row"><span class="dot"></span><span class="grow">'+esc(c.icon)+' '+esc(c.name)+'</span><b>'+mins(c.ms)+'</b><span class="small muted" style="min-width:54px;text-align:right">'+pct(c.ms)+'</span></div></div>').join('')+'<div class="reportline row"><span class="grow muted">Kayıtsız süre</span><b>'+mins(d.unlogged)+'</b><span class="small muted">'+pct(d.unlogged)+'</span></div></section>'+
- '<section class="panel"><h2 class="heading">Faaliyete göre süre</h2>'+(d.by.length?d.by.map(b=>'<div class="reportline" '+paint(b.color)+'><div class="row"><span class="grow">'+esc(b.icon)+' '+esc(b.name)+' <span class="small muted">×'+b.count+'</span></span><b>'+mins(b.ms)+'</b></div><div class="bar"><span style="width:'+Math.min(100,b.ms/denom*100)+'%"></span></div></div>').join(''):'<div class="empty">Henüz faaliyet yok.</div>')+'</section>'+
+ '<section class="panel"><h2 class="heading">Analiz türlerine göre dağılım</h2><p class="section-sub">Ayarlarda tanımladığın analiz türleri, vardiya süresine oranlanır.</p><div class="stackbar">'+d.types.filter(t=>t.ms>0).map(t=>'<span style="background:'+t.color+';width:'+t.ms/denom*100+'%" title="'+esc(t.name)+'"></span>').join('')+'</div>'+
+ d.types.map(t=>'<div class="reportline" '+paint(t.color)+'><div class="row"><span class="dot"></span><span class="grow">'+esc(t.name)+' <span class="small muted">×'+t.count+'</span></span><b>'+mins(t.ms)+'</b><span class="small muted" style="min-width:54px;text-align:right">'+pct(t.ms)+'</span></div></div>').join('')+'<div class="reportline row"><span class="grow muted">Kayıtsız süre</span><b>'+mins(d.unlogged)+'</b><span class="small muted">'+pct(d.unlogged)+'</span></div></section>'+
+ '<section class="panel"><h2 class="heading">Kategorilere göre dağılım</h2><div class="stackbar">'+d.groups.filter(c=>c.ms>0).map(c=>'<span style="background:'+c.color+';width:'+c.ms/denom*100+'%" title="'+esc(c.name)+'"></span>').join('')+'</div>'+
+ d.groups.map(c=>'<div class="reportline" '+paint(c.color)+'><div class="row"><span class="dot"></span><span class="grow">'+esc(c.icon)+' '+esc(c.name)+' <span class="small muted">· '+esc(categoryType(c).name)+'</span></span><b>'+mins(c.ms)+'</b><span class="small muted" style="min-width:54px;text-align:right">'+pct(c.ms)+'</span></div></div>').join('')+'<div class="reportline row"><span class="grow muted">Kayıtsız süre</span><b>'+mins(d.unlogged)+'</b><span class="small muted">'+pct(d.unlogged)+'</span></div></section>'+
+ '<section class="panel"><h2 class="heading">Faaliyete göre süre</h2>'+(d.by.length?d.by.map(b=>'<div class="reportline" '+paint(b.color)+'><div class="row"><span class="grow">'+esc(b.icon)+' '+esc(b.name)+' <span class="small muted">· '+esc(b.analysisName)+' ×'+b.count+'</span></span><b>'+mins(b.ms)+'</b></div><div class="bar"><span style="width:'+Math.min(100,b.ms/denom*100)+'%"></span></div></div>').join(''):'<div class="empty">Henüz faaliyet yok.</div>')+'</section>'+
  '<section class="panel"><h2 class="heading">Duruş ve kayıp kayıtları</h2>'+(d.records.some(r=>recordCat(r).role==='loss')?d.records.filter(r=>recordCat(r).role==='loss').reverse().map(recordHTML).join(''):'<div class="empty">Kayıp / duruş kaydı yok.</div>')+'</section>'+
  '<div class="notice">Planlı molaları kayıp olarak değerlendirme. Sonuçlar gözlem sürecini gösterir; çalışan performansı veya makine verimliliği tek başına bu veriden çıkarılmamalıdır.</div>';
 }
 function settingsHTML(){
  const s=current();
  return '<h1>Ayarlar</h1><section class="panel" style="margin-top:14px"><div class="row spread"><h2 class="heading">Vardiya bilgisi</h2>'+button('Düzenle','profile','compact')+'</div><p>'+esc(s?.operator||state.profile.operator||'Operatör belirtilmedi')+'<br><span class="muted small">'+esc(s?.shift||state.profile.shift||'Vardiya belirtilmedi')+' · Gözlemci: '+esc(s?.observer||state.profile.observer||'—')+'</span></p></section>'+
- '<section class="panel"><div class="row spread"><h2 class="heading">Kategoriler</h2>'+button('＋ Ekle','addCategory','compact')+'</div><p class="section-sub">İsim, renk, simge ve analiz türünü yönet.</p>'+(state.categories.length?state.categories.map(c=>'<div class="entry manager-entry" '+paint(c.color)+'><div class="row">'+symbol(c.icon)+'<div class="grow"><b>'+esc(c.name)+'</b><div class="small muted">'+esc(ROLES[c.role])+' · '+state.activities.filter(a=>a.cat===c.id).length+' faaliyet</div></div><div class="row manager-actions"><button class="button compact" data-category-edit="'+esc(c.id)+'">Düzenle</button><button class="button compact danger" data-category-delete="'+esc(c.id)+'">Sil</button></div></div></div>').join(''):'<p class="muted">Henüz kategori yok.</p>')+'</section>'+
+ '<section class="panel analysis-manager"><div class="row spread"><h2 class="heading">Analiz türleri</h2>'+button('＋ Ekle','addAnalysisType','compact')+'</div><p class="section-sub">Kategorilerin bağlı olduğu analiz gruplarını kendin oluştur.</p>'+(state.analysisTypes.length?state.analysisTypes.map(t=>'<div class="entry manager-entry" '+paint(t.color)+'><div class="row"><span class="type-swatch" aria-hidden="true"></span><div class="grow"><b>'+esc(t.name)+'</b><div class="small muted">'+state.categories.filter(c=>categoryType(c).id===t.id).length+' kategori · '+esc(ROLES[t.role])+'</div></div><div class="row manager-actions"><button type="button" class="button compact" data-type-edit="'+esc(t.id)+'">Düzenle</button><button type="button" class="button compact danger" data-type-delete="'+esc(t.id)+'">Sil</button></div></div></div>').join(''):'<p class="muted">Henüz analiz türü yok.</p>')+(LEAN_TYPES.some(p=>!state.analysisTypes.some(t=>t.name.toLocaleLowerCase('tr-TR')===p.name.toLocaleLowerCase('tr-TR')))?'<div class="lean-preset">'+button('＋ Yalın üretim türlerini ekle','leanTypes','full')+'</div>':'')+'</section>'+
+ '<section class="panel"><div class="row spread"><h2 class="heading">Kategoriler</h2>'+button('＋ Ekle','addCategory','compact')+'</div><p class="section-sub">İsim, renk, simge ve analiz türünü yönet.</p>'+(state.categories.length?state.categories.map(c=>'<div class="entry manager-entry" '+paint(c.color)+'><div class="row">'+symbol(c.icon)+'<div class="grow"><b>'+esc(c.name)+'</b><div class="small muted">'+esc(categoryType(c).name)+' · '+state.activities.filter(a=>a.cat===c.id).length+' faaliyet</div></div><div class="row manager-actions"><button class="button compact" data-category-edit="'+esc(c.id)+'">Düzenle</button><button class="button compact danger" data-category-delete="'+esc(c.id)+'">Sil</button></div></div></div>').join(''):'<p class="muted">Henüz kategori yok.</p>')+'</section>'+
  '<section class="panel"><div class="row spread"><h2 class="heading">Faaliyetler</h2>'+button('＋ Ekle','addActivity','compact')+'</div><p class="section-sub">Seçenekleri düzenle veya gözlem ekranından kaldır.</p>'+(state.activities.length?state.activities.map(a=>{const v=activityVisual(a);return '<div class="entry manager-entry" '+paint(v.color)+'><div class="row">'+symbol(v.icon)+'<div class="grow"><b>'+esc(a.name)+'</b><div class="small muted">'+esc(category(a.cat).name)+'</div></div><div class="row manager-actions"><button class="button compact" data-activity-edit="'+esc(a.id)+'">Düzenle</button><button class="button compact danger" data-activity-delete="'+esc(a.id)+'">Sil</button></div></div></div>'}).join(''):'<p class="muted">Henüz faaliyet yok.</p>')+'</section>'+
  '<section class="panel"><h2 class="heading">Yedek ve aktarım</h2><p class="section-sub">Veriler yalnızca bu tarayıcıda saklanır. Düzenli olarak yedek al.</p><div class="list">'+button('Tüm verileri JSON olarak yedekle','backup','full primary')+button('JSON yedeğini geri yükle','import','full')+button('Ana ekrana ekleme talimatı','install','full')+'</div></section>'+
  '<section class="panel"><h2 class="heading">Geçmiş vardiyalar</h2><p class="section-sub">'+state.sessions.length+' gözlem</p>'+(state.sessions.length?state.sessions.slice().reverse().map(x=>'<div class="session-item"><div class="row"><div class="grow"><b>'+date(x.start)+' · '+time(x.start).slice(0,5)+'</b><span class="small muted">'+esc(x.operator||'Operatör belirtilmedi')+' · '+(x.end?mins(x.end-x.start):'Aktif')+'</span></div><div class="row session-actions"><button class="button compact" data-session="'+esc(x.id)+'">Aç</button>'+(x.end!==null?'<button type="button" class="button danger compact" aria-label="Vardiyayı sil" data-session-delete="'+esc(x.id)+'">Sil</button>':'')+'</div></div></div>').join(''):'<p class="muted">Gözlem yapılmadı.</p>')+'</section>';
@@ -212,13 +248,45 @@ function addActivity(existing=null){
  });
  wireAppearance(()=>category(val('activityCat')),true);
 }
+const sameName=(a,b)=>a.trim().toLocaleLowerCase('tr-TR')===b.trim().toLocaleLowerCase('tr-TR');
+function addAnalysisType(e=null){
+ const past=e?allStoredRecords().filter(r=>categoryType(recordCat(r)).id===e.id).length:0;
+ modal(e?'Analiz türünü düzenle':'Yeni analiz türü',field('Analiz türü adı','<input id="typeName" maxlength="80" required value="'+esc(e?.name||'')+'" placeholder="Örn. İsraf">')+field('Verimlilik hesabındaki karşılığı','<select id="typeRole">'+roleOptions(e?.role||'other')+'</select>')+'<p class="small muted">Analiz türünün adı ve dağılımı sana özel. Bu ikinci seçim sadece mevcut verimlilik oranını, planlı mola ve kayıp hesaplarını belirler.</p>'+field('Renk','<div class="row color-row"><input type="color" id="typeColor" value="'+esc(e?.color||'#24588a')+'"></div>')+(e&&past?'<label class="row past-update"><input type="checkbox" id="typeApplyPast"> Bu analiz türüne ait '+past+' eski/aktif kaydı da güncelle</label><p class="small muted">Süre ve notlar değişmez; yalnızca analiz sınıflandırması güncellenir.</p>':''),e?'Kaydet':'Ekle',()=>{
+  const name=val('typeName'),role=val('typeRole'),color=val('typeColor');
+  if(!name)throw Error('Analiz türü adı gir.');if(!Object.hasOwn(ROLES,role)||!colorOK(color))throw Error('Analiz türü geçersiz.');
+  if(state.analysisTypes.some(t=>t.id!==e?.id&&sameName(t.name,name)))throw Error('Bu isimde bir analiz türü zaten var.');
+  let t;if(e){t=state.analysisTypes.find(x=>x.id===e.id);if(!t)throw Error('Analiz türü bulunamadı.');Object.assign(t,{name,role,color});state.categories.filter(c=>categoryType(c).id===t.id).forEach(c=>assignType(c,t));if($('typeApplyPast')?.checked)reclassifyRecords(r=>categoryType(recordCat(r)).id===t.id,t)}else {t={id:uid(),name,role,color};state.analysisTypes.push(t)}
+  filter='all';save();render();if(storageOK)toast('Analiz türü kaydedildi.');
+ });
+}
+function addLeanTypes(){
+ const missing=LEAN_TYPES.filter(p=>!state.analysisTypes.some(t=>sameName(t.name,p.name)));
+ if(!missing.length)return toast('Yalın üretim türleri zaten var.');
+ modal('Yalın üretim türlerini ekle','<p>'+missing.map(t=>'<b>'+esc(t.name)+'</b>').join('<br>')+'</p><p>Önerilen türler eklenir; mevcut kategoriler ve kayıtlar değiştirilmez. Sonrasında istediğin kategoriyi bu türlere bağlayabilirsin. “Değer katmayan” varsayılan olarak üretken süreye eklenmez; ister değiştirirsin.</p>','Ekle',()=>{
+  for(const p of LEAN_TYPES)if(!state.analysisTypes.some(t=>sameName(t.name,p.name)))state.analysisTypes.push({id:uid(),...p});
+  save();render();if(storageOK)toast('Yalın üretim analiz türleri eklendi.');
+ });
+}
+function confirmAnalysisTypeDelete(id){
+ const t=state.analysisTypes.find(x=>x.id===id);if(!t)return;
+ const linked=state.categories.filter(c=>categoryType(c).id===id),others=state.analysisTypes.filter(x=>x.id!==id);
+ if(linked.length&&!others.length)return toast('Önce başka bir analiz türü ekle. Bağlı kategoriler boşta kalamaz.');
+ modal('Analiz türünü sil','<p><b>'+esc(t.name)+'</b> analiz türü seçeneklerden kaldırılacak. Önceki kayıtların sınıflandırması, süreleri ve notları korunacak.</p>'+(linked.length?field(linked.length+' bağlı kategori için yeni analiz türü','<select id="typeReplacement" required><option value="" disabled selected>Yeni analiz türünü seç</option>'+others.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select>'):''),'Sil',()=>{
+  const affected=state.categories.filter(c=>categoryType(c).id===id);
+  if(affected.length){const replacement=state.analysisTypes.find(x=>x.id!==id&&x.id===$('typeReplacement')?.value);if(!replacement)throw Error('Bağlı kategoriler için yeni analiz türünü seç.');affected.forEach(c=>assignType(c,replacement))}
+  state.analysisTypes=state.analysisTypes.filter(x=>x.id!==id);save();render();if(storageOK)toast('Analiz türü kaldırıldı.');
+ });dangerSubmit();
+}
 function addCategory(e=null){
- modal(e?'Kategoriyi düzenle':'Yeni kategori',field('Kategori adı','<input id="categoryName" maxlength="80" required value="'+esc(e?.name||'')+'" placeholder="Örn. Eğitim">')+field('Analiz türü','<select id="categoryRole">'+roleOptions(e?.role||'other')+'</select>')+'<p class="small muted">Bu seçim verimlilik hesabında kategorinin nasıl değerlendirileceğini belirler; görünen kategori adı serbesttir.</p>'+colorField(e?.color||'#24588a')+iconField(e?.icon||'📋')+appearancePreview+(e?'<p class="small muted">Değişiklikler yeni kayıtlara uygulanır; eski gözlemler korunur.</p>':''),e?'Kaydet':'Ekle',()=>{
-  const name=val('categoryName'),role=val('categoryRole'),color=val('customColor'),icon=readIcon()||'●';
-  if(!name)throw Error('Kategori adı gir.');if(!Object.hasOwn(ROLES,role)||!colorOK(color)||!iconOK(icon))throw Error('Kategori geçersiz.');
-  if(state.categories.some(c=>c.id!==e?.id&&c.name.toLocaleLowerCase('tr-TR')===name.toLocaleLowerCase('tr-TR')))throw Error('Bu isimde bir kategori zaten var.');
-  if(e){const target=state.categories.find(c=>c.id===e.id);if(!target)throw Error('Kategori bulunamadı.');Object.assign(target,{name,role,color,icon})}else state.categories.push({id:uid(),name,role,color,icon});
-  save();render();if(storageOK)toast('Kategori kaydedildi');
+ if(!state.analysisTypes.length){toast('Önce bir analiz türü ekle.');addAnalysisType();return}
+ const past=e?allStoredRecords().filter(r=>r.cat===e.id).length:0;
+ const selected=e?categoryType(e).id:(state.analysisTypes.find(t=>t.role==='other')||state.analysisTypes[0]).id;
+ modal(e?'Kategoriyi düzenle':'Yeni kategori',field('Kategori adı','<input id="categoryName" maxlength="80" required value="'+esc(e?.name||'')+'" placeholder="Örn. Eğitim">')+field('Analiz türü','<select id="categoryType">'+typeOptions(selected)+'</select>')+'<p class="small muted">Türleri Ayarlar → Analiz türleri bölümünde özelleştirebilirsin.</p>'+colorField(e?.color||'#24588a')+iconField(e?.icon||'📋')+appearancePreview+(e&&past?'<label class="row past-update"><input type="checkbox" id="categoryApplyPast"> Bu kategoriye ait '+past+' eski/aktif kayda da seçilen analiz türünü uygula</label><p class="small muted">Kayıtların süreleri, faaliyet adları ve notları korunur.</p>':e?'<p class="small muted">Değişiklikler yeni kayıtlara uygulanır.</p>':''),e?'Kaydet':'Ekle',()=>{
+  const name=val('categoryName'),t=state.analysisTypes.find(t=>t.id===val('categoryType')),color=val('customColor'),icon=readIcon()||'●';
+  if(!name)throw Error('Kategori adı gir.');if(!t||!colorOK(color)||!iconOK(icon))throw Error('Kategori geçersiz.');
+  if(state.categories.some(c=>c.id!==e?.id&&sameName(c.name,name)))throw Error('Bu isimde bir kategori zaten var.');
+  if(e){const target=state.categories.find(c=>c.id===e.id);if(!target)throw Error('Kategori bulunamadı.');Object.assign(target,{name,color,icon});assignType(target,t);if($('categoryApplyPast')?.checked)reclassifyRecords(r=>r.cat===target.id,t)}else state.categories.push(assignType({id:uid(),name,color,icon},t));
+  filter='all';save();render();if(storageOK)toast('Kategori kaydedildi');
  });wireAppearance(()=>fallbackCat);
 }
 function dangerSubmit(){const submit=$('modalActions').querySelector('button[type="submit"]');if(submit){submit.classList.remove('primary');submit.classList.add('danger')}}
@@ -328,13 +396,13 @@ function download(filename,text,type){const blob=new Blob([text],{type}),url=URL
 const decimal=(n,digits=2)=>Number(n).toFixed(digits).replace('.',',');
 function csvRows(s,now=ts()){
  const d=stat(s,now),base=[s.operator,s.observer,s.shift],shiftStatus=s.end===null?'Aktif':'Tamamlandı';
- const header=['Operatör','Gözlemci','Vardiya','Tarih','Başlangıç','Bitiş','Faaliyet / gösterge','Kategori','Süre (sn)','Süre (dk)','Not','Durum','Bölüm','Analiz türü','Vardiya payı (%)','Adet','Oran (%)','Bitiş tarihi'];
+ const header=['Operatör','Gözlemci','Vardiya','Tarih','Başlangıç','Bitiş','Faaliyet / gösterge','Kategori','Süre (sn)','Süre (dk)','Not','Durum','Bölüm','Analiz türü','Vardiya payı (%)','Adet','Oran (%)','Bitiş tarihi','Hesaplama grubu'];
  const pct=ms=>d.total?decimal(100*ms/d.total,1):'';
  const seconds=ms=>decimal(ms/1000,3),minutes=ms=>decimal(ms/60000);
  const rows=[header];
- for(const r of d.records){const c=recordCat(r),ms=r.end-r.start;rows.push([...base,date(r.start),time(r.start),time(r.end),r.name,c.name,seconds(ms),minutes(ms),r.note,r.active?'Aktif (aktarım anı)':'Tamamlandı','Kayıt',ROLES[c.role],pct(ms),'','',''+date(r.end)])}
- for(const n of s.notes)rows.push([...base,date(n.time),time(n.time),'','Vardiya notu','','','',n.text,'Not','Vardiya notu','','','','','']);
- const summary=(label,ms=null,{section='Analiz özeti',cat='',role='',count='',ratio='',note=''}={})=>rows.push([...base,date(s.start),time(s.start),time(s.end??now),label,cat,ms===null?'':seconds(ms),ms===null?'':minutes(ms),note,shiftStatus,section,role,ms===null?'':pct(ms),count,ratio,date(s.end??now)]);
+ for(const r of d.records){const c=recordCat(r),t=categoryType(c),ms=r.end-r.start;rows.push([...base,date(r.start),time(r.start),time(r.end),r.name,c.name,seconds(ms),minutes(ms),r.note,r.active?'Aktif (aktarım anı)':'Tamamlandı','Kayıt',t.name,pct(ms),'','',date(r.end),ROLES[t.role]])}
+ for(const n of s.notes)rows.push([...base,date(n.time),time(n.time),'','Vardiya notu','','','',n.text,'Not','Vardiya notu','','','','','','']);
+ const summary=(label,ms=null,{section='Analiz özeti',cat='',type='',role='',count='',ratio='',note=''}={})=>rows.push([...base,date(s.start),time(s.start),time(s.end??now),label,cat,ms===null?'':seconds(ms),ms===null?'':minutes(ms),note,shiftStatus,section,type,ms===null?'':pct(ms),count,ratio,date(s.end??now),role]);
  summary('Toplam vardiya süresi',d.total);
  summary('Gözlenen süre',d.logged);
  summary('Üretken süre',d.totals.work);
@@ -347,8 +415,9 @@ function csvRows(s,now=ts()){
  summary('Üretken + gerekli destek oranı',null,{ratio:decimal(d.ratio,1),note:'(Üretken + gerekli destek) / (vardiya süresi − planlı mola). OEE değildir.'});
  summary('Faaliyet kaydı adedi',null,{count:d.records.length});
  summary('Not adedi',null,{count:notesCount(s)});
- for(const c of d.groups)summary(c.name,c.ms,{section:'Kategori analizi',cat:c.name,role:ROLES[c.role]});
- for(const b of d.by)summary(b.name,b.ms,{section:'Faaliyet analizi',cat:b.category,role:ROLES[b.role],count:b.count});
+ for(const t of d.types)summary(t.name,t.ms,{section:'Analiz türü dağılımı',type:t.name,role:ROLES[t.role],count:t.count});
+ for(const c of d.groups)summary(c.name,c.ms,{section:'Kategori analizi',cat:c.name,type:categoryType(c).name,role:ROLES[c.role]});
+ for(const b of d.by)summary(b.name,b.ms,{section:'Faaliyet analizi',cat:b.category,type:b.analysisName,role:ROLES[b.role],count:b.count});
  return rows;
 }
 function exportCSV(){
@@ -371,6 +440,8 @@ document.addEventListener('click',e=>{
  if(b.dataset.filter){filter=b.dataset.filter;render();return}
  if(b.dataset.activityEdit){const a=state.activities.find(x=>x.id===b.dataset.activityEdit);if(a)addActivity(a);return}
  if(b.dataset.activityDelete){confirmActivityDelete(b.dataset.activityDelete);return}
+ if(b.dataset.typeEdit){const t=state.analysisTypes.find(x=>x.id===b.dataset.typeEdit);if(t)addAnalysisType(t);return}
+ if(b.dataset.typeDelete){confirmAnalysisTypeDelete(b.dataset.typeDelete);return}
  if(b.dataset.categoryEdit){const c=state.categories.find(x=>x.id===b.dataset.categoryEdit);if(c)addCategory(c);return}
  if(b.dataset.categoryDelete){confirmCategoryDelete(b.dataset.categoryDelete);return}
  if(b.dataset.noteEdit){const s=viewed();noteDialog({session:s,existingNote:s.notes.find(n=>n.id===b.dataset.noteEdit),general:true});return}
@@ -380,6 +451,8 @@ document.addEventListener('click',e=>{
  case 'profile':configureProfile();break;
  case 'addActivity':addActivity();break;
  case 'addCategory':addCategory();break;
+ case 'addAnalysisType':addAnalysisType();break;
+ case 'leanTypes':addLeanTypes();break;
  case 'note':noteDialog();break;
  case 'generalNote':noteDialog({session:viewed(),general:true});break;
  case 'finish':modal('Vardiyayı bitir','<p>Aktif faaliyet sonlandırılacak ve tüm vardiya kayıtları saklanacak. Sonrasında yeni bir faaliyet seçerek yeni vardiya başlatabilirsin.</p>','Vardiyayı bitir',stopSession);break;
