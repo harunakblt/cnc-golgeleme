@@ -89,11 +89,12 @@ function stat(s,now=ts()){
  for(const r of records){
   const ms=Math.max(0,r.end-r.start),c=recordCat(r),ck=categoryKey(c);totals[c.role]+=ms;
   const group=groups.get(ck)||{...c,ms:0};group.ms+=ms;groups.set(ck,group);
-  const key=JSON.stringify([r.name,ck]),b=by.get(key)||{name:r.name,...recordVisual(r),ms:0,count:0};b.ms+=ms;b.count++;by.set(key,b);
+  const key=JSON.stringify([r.name,ck]),b=by.get(key)||{name:r.name,category:c.name,role:c.role,...recordVisual(r),ms:0,count:0};b.ms+=ms;b.count++;by.set(key,b);
  }
  for(const c of state.categories){const k=categoryKey(c);if(!groups.has(k))groups.set(k,{...c,ms:0})}
  const logged=Object.values(totals).reduce((a,b)=>a+b,0),total=s?Math.max(0,(s.end??now)-s.start):0,unlogged=Math.max(0,total-logged),available=Math.max(0,total-totals.break);
- return {records,totals,groups:[...groups.values()],logged,total,unlogged,available,by:[...by.values()].sort((a,b)=>b.ms-a.ms)};
+ const ratio=available?Math.min(100,100*(totals.work+totals.support)/available):0;
+ return {records,totals,groups:[...groups.values()],logged,total,unlogged,available,ratio,by:[...by.values()].sort((a,b)=>b.ms-a.ms)};
 }
 const catOptions=(selected='')=>state.categories.map(c=>'<option value="'+esc(c.id)+'" '+(selected===c.id?'selected':'')+'>'+esc(c.name)+'</option>').join('');
 const logCategories=s=>[...new Map([...getRecords(s).map(recordCat),...state.categories].map(c=>[categoryKey(c),c])).entries()];
@@ -111,7 +112,7 @@ function liveHTML(){
  return '<div class="row spread wrap" style="margin-bottom:12px"><div><div class="label">ZAMAN ETÜDÜ</div><h1>Canlı gözlem</h1></div><button class="button compact" data-action="profile">Vardiya bilgisi</button></div>'+
  (!storageOK?'<div class="notice">Yerel depolama sorunu var. Verilerini kaybetmemek için JSON yedeği al.</div>':'')+
  '<section class="hero panel"><div class="row spread"><div class="state '+(a?'':'idle')+'"><i></i>'+(a?'KAYIT DEVAM EDİYOR':s?'VARDİYA AÇIK':'GÖZLEM HAZIR')+'</div><span class="small muted">'+(s?'Başlangıç '+time(s.start).slice(0,5):date(ts()))+'</span></div>'+
- '<div class="active-title">'+(a?esc(recordVisual(a).icon)+' '+esc(a.name):'Faaliyet seç')+'</div><div class="timer" id="runningTime">'+duration(a?ts()-a.start:0)+'</div>'+
+ '<div class="row spread active-heading"><div class="active-title grow">'+(a?esc(recordVisual(a).icon)+' '+esc(a.name):'Faaliyet seç')+'</div>'+(a?'<button type="button" class="button compact correction-button" data-edit="'+esc(a.id)+'" aria-label="Aktif faaliyeti süreyi koruyarak düzelt">✎ Düzelt</button>':'')+'</div><div class="timer" id="runningTime">'+duration(a?ts()-a.start:0)+'</div>'+
  (a?'<div class="row wrap"><span class="pill" style="background:#e9eef4;color:#172438">'+esc(cat.name)+'</span></div>':'')+
  (a?.note?'<div class="activity-note">'+esc(a.note)+'</div>':'')+
  '<div class="hero-meta"><div><span class="label">Vardiya süresi</span><b id="shiftTime">'+duration(s?ts()-s.start:0)+'</b></div><div><span class="label">Kayıt</span><b>'+(s?s.records.length+(a?1:0):0)+'</b></div></div>'+
@@ -124,16 +125,15 @@ function liveHTML(){
  '<p class="small muted" style="margin-top:15px">Telefonu kilitleyebilir veya başka uygulamaya geçebilirsin. Aktif süre, başlangıç saatinden hesaplanır.</p>';
 }
 function recordHTML(r){
- const edit='<button class="icon-btn" aria-label="Kaydı düzenle" data-edit="'+esc(r.id)+'">✎</button>';
- const actions=tab==='logs'?'<div class="row record-actions"><button type="button" class="button compact" data-edit="'+esc(r.id)+'">✎ Düzenle</button><button type="button" class="button danger compact" aria-label="Kaydı sil" data-record-delete="'+esc(r.id)+'">Sil</button></div>':'';
- return '<div class="entry" '+paint(recordVisual(r).color)+'><div class="row spread"><div class="grow"><div class="entry-title"><span class="dot"></span>'+esc(recordVisual(r).icon)+' '+esc(r.name)+(r.active?' <span class="pill">Aktif</span>':'')+'</div><div class="entry-meta">'+time(r.start)+' – '+(r.active?'Devam ediyor':time(r.end))+' · '+esc(recordCat(r).name)+'</div></div><span class="duration">'+duration(r.end-r.start)+'</span>'+(tab==='logs'?'':edit)+'</div>'+(r.note?'<div class="note">'+esc(r.note)+'</div>':'')+actions+'</div>';
+ const actions='<div class="row record-actions"><button type="button" class="button compact" data-edit="'+esc(r.id)+'">'+(r.active?'✎ Faaliyeti düzelt':'✎ Düzenle')+'</button><button type="button" class="button danger compact" aria-label="Kaydı sil" data-record-delete="'+esc(r.id)+'">Sil</button></div>';
+ return '<div class="entry" '+paint(recordVisual(r).color)+'><div class="row spread"><div class="grow"><div class="entry-title"><span class="dot"></span>'+esc(recordVisual(r).icon)+' '+esc(r.name)+(r.active?' <span class="pill">Aktif</span>':'')+'</div><div class="entry-meta">'+date(r.start)+' · '+time(r.start)+' – '+(r.active?'Devam ediyor':time(r.end))+' · '+esc(recordCat(r).name)+'</div></div><span class="duration"'+(r.active?' data-live-duration="'+r.start+'"':'')+'>'+duration(r.end-r.start)+'</span></div>'+(r.note?'<div class="note">'+esc(r.note)+'</div>':'')+actions+'</div>';
 }
 function sessionSelector(s){return '<div class="field" style="margin-top:7px"><div class="row spread session-select-head"><label for="sessionSelect">Gözlem / vardiya</label>'+(s&&s.end!==null?'<button type="button" class="button danger compact" data-session-delete="'+esc(s.id)+'">Vardiyayı sil</button>':'')+'</div><select id="sessionSelect">'+state.sessions.slice().reverse().map(x=>'<option value="'+esc(x.id)+'" '+(s?.id===x.id?'selected':'')+'>'+date(x.start)+' '+time(x.start).slice(0,5)+' · '+esc(x.operator||'Operatör belirtilmedi')+(x.end===null?' (aktif)':'')+'</option>').join('')+'</select></div>'}
 function logsHTML(){
  const s=viewed();if(!s)return '<h1>Kayıtlar</h1><section class="panel" style="margin-top:14px"><div class="empty"><b>Henüz kayıt yok</b>Gözlem ekranında bir faaliyet seçerek başla.</div>'+button('Gözleme dön','openLive','primary full')+'</section>';
  const rec=getRecords(s).reverse().filter(r=>matchesFilter(r)&&(!searchText||[r.name,r.note].join(' ').toLocaleLowerCase('tr-TR').includes(searchText.toLocaleLowerCase('tr-TR'))));
  const notes=s.notes.slice().reverse().filter(n=>!searchText||n.text.toLocaleLowerCase('tr-TR').includes(searchText.toLocaleLowerCase('tr-TR')));
- return '<div class="row spread"><h1>Kayıtlar</h1>'+button('CSV aktar','exportCSV','compact')+'</div>'+sessionSelector(s)+
+ return '<div class="row spread"><h1>Kayıtlar</h1>'+button('CSV + analiz','exportCSV','compact')+'</div>'+sessionSelector(s)+
  '<div class="field"><input id="logSearch" placeholder="Faaliyet veya not ara" value="'+esc(searchText)+'" /></div>'+
  '<div class="chips">'+[['all','Tümü'],...logCategories(s).map(([k,c])=>[k,c.name])].map(([k,v])=>'<button class="chip '+(filter===k?'on':'')+'" data-filter="'+esc(k)+'">'+esc(v)+'</button>').join('')+'</div>'+
  '<section class="panel"><div class="row spread"><h2 class="heading">Faaliyet geçmişi</h2><span class="pill">'+rec.length+' kayıt</span></div><div id="recordList">'+(rec.length?rec.map(recordHTML).join(''):'<div class="empty">Eşleşen kayıt yok.</div>')+'</div></section>'+
@@ -142,8 +142,8 @@ function logsHTML(){
 function reportHTML(){
  const s=viewed();if(!s)return '<h1>Vardiya analizi</h1><section class="panel" style="margin-top:14px"><div class="empty"><b>Henüz veri yok</b>Gözlem başladıktan sonra süre analizi burada oluşacak.</div>'+button('Gözleme dön','openLive','primary full')+'</section>';
  const d=stat(s),denom=d.total||1,pct=x=>(x/denom*100).toLocaleString('tr-TR',{maximumFractionDigits:1})+'%';
- const ratio=d.available?Math.min(100,100*(d.totals.work+d.totals.support)/d.available):0;
- return '<div class="row spread"><h1>Vardiya analizi</h1>'+button('CSV aktar','exportCSV','compact')+'</div>'+sessionSelector(s)+
+ const ratio=d.ratio;
+ return '<div class="row spread"><h1>Vardiya analizi</h1>'+button('CSV + analiz','exportCSV','compact')+'</div>'+sessionSelector(s)+
  '<section class="panel"><div class="row spread"><h2 class="heading">Özet</h2><span class="pill">'+(s.end?'Tamamlandı':'Devam ediyor')+'</span></div><div class="report-grid" style="margin-top:12px"><div class="stat"><span class="small muted">Toplam süre</span><b>'+mins(d.total)+'</b></div><div class="stat"><span class="small muted">Gözlenen süre</span><b>'+mins(d.logged)+'</b></div><div class="stat"><span class="small muted">Kayıp / duruş</span><b style="color:#ad3d35">'+mins(d.totals.loss)+'</b></div><div class="stat"><span class="small muted">Faaliyet / not</span><b>'+d.records.length+' / '+notesCount(s)+'</b></div></div><div class="divider"></div><span class="label">Üretken + gerekli destek oranı</span><div style="font-size:30px;font-weight:800;margin-top:4px">'+ratio.toLocaleString('tr-TR',{maximumFractionDigits:1})+'%</div><p class="small muted">Üretken ve destek faaliyetleri / (vardiya süresi − planlı mola). Kayıtsız ve diğer süreler paya dahil değildir; bu oran makine OEE değeri değildir.</p></section>'+
  '<section class="panel"><h2 class="heading">Zaman dağılımı</h2><div class="stackbar">'+d.groups.filter(c=>c.ms>0).map(c=>'<span style="background:'+c.color+';width:'+c.ms/denom*100+'%" title="'+esc(c.name)+'"></span>').join('')+'</div>'+
  d.groups.map(c=>'<div class="reportline" '+paint(c.color)+'><div class="row"><span class="dot"></span><span class="grow">'+esc(c.icon)+' '+esc(c.name)+'</span><b>'+mins(c.ms)+'</b><span class="small muted" style="min-width:54px;text-align:right">'+pct(c.ms)+'</span></div></div>').join('')+'<div class="reportline row"><span class="grow muted">Kayıtsız süre</span><b>'+mins(d.unlogged)+'</b><span class="small muted">'+pct(d.unlogged)+'</span></div></section>'+
@@ -161,15 +161,16 @@ function settingsHTML(){
 }
 function tick(){
  const s=current(),a=s?.active,t=ts();if($('runningTime'))$('runningTime').textContent=duration(a?t-a.start:0);if($('shiftTime'))$('shiftTime').textContent=duration(s?t-s.start:0);
+ document.querySelectorAll('[data-live-duration]').forEach(el=>{el.textContent=duration(t-Number(el.dataset.liveDuration))});
 }
 function modal(title,body,saveLabel,onSave,extra=''){
- $('modalTitle').textContent=title;$('modalBody').innerHTML=body;$('modalActions').innerHTML=extra+'<button type="button" class="button" id="modalCancel">Vazgeç</button><button type="submit" class="button primary">'+esc(saveLabel)+'</button>';modalSave=onSave;if(!$('modal').open)$('modal').showModal();
+ $('modalTitle').textContent=title;$('modalBody').innerHTML=body+'<div id="modalError" class="modal-error" role="alert" hidden></div>';$('modalActions').innerHTML=extra+'<button type="button" class="button" id="modalCancel">Vazgeç</button><button type="submit" class="button primary">'+esc(saveLabel)+'</button>';modalSave=onSave;if(!$('modal').open)$('modal').showModal();
  $('modalCancel').onclick=()=>closeModal();
 }
 function closeModal(){if($('modal').open)$('modal').close();modalSave=null}
 $('modalClose').onclick=closeModal;
 $('modal').addEventListener('close',()=>{modalSave=null});
-$('modalForm').addEventListener('submit',e=>{e.preventDefault();try{if(modalSave&&modalSave()!==false)closeModal()}catch(err){toast(err.message||'İşlem yapılamadı')}})
+$('modalForm').addEventListener('submit',e=>{e.preventDefault();try{if(modalSave&&modalSave()!==false)closeModal()}catch(err){const error=$('modalError');if(error){error.textContent=err.message||'İşlem yapılamadı';error.hidden=false;error.scrollIntoView?.({block:'nearest'})}else toast(err.message||'İşlem yapılamadı')}})
 const val=id=>$(id).value.trim();
 function configureProfile(){
  const s=current(),p=s||state.profile;
@@ -242,17 +243,46 @@ function noteDialog({record=null,session=null,general=false,existingNote=null}={
  const title=recordTarget?'Faaliyet notu':existingNote?'Notu düzenle':'Vardiya notu';
  modal(title,(recordTarget?'<p class="muted small">'+esc(recordTarget.name)+' · '+time(recordTarget.start)+'</p>':'')+field('Not / açıklama','<textarea id="noteText" maxlength="3000" rows="5" placeholder="Duruş nedeni, gözlem, iyileştirme fikri…">'+esc(recordTarget?.note||existingNote?.text||'')+'</textarea>'),'Kaydet',()=>{const text=val('noteText');if(recordTarget)recordTarget.note=text;else if(existingNote){if(!text)throw Error('Not boş bırakılamaz.');existingNote.text=text}else {if(!text)throw Error('Not yaz.');s.notes.push({id:uid(),time:ts(),text})}save();render();toast('Not kaydedildi')});
 }
+// A correction edits the existing record; it never creates a new time interval.
+const recordSession=()=>tab==='live'?current():viewed();
+const localDateTime=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())};
+function editTimeValue(value,original){
+ if(value===localDateTime(original)||value+':00'===localDateTime(original))return original;
+ const t=new Date(value).getTime();if(!value||!Number.isFinite(t))throw Error('Geçerli bir tarih ve saat gir.');return t;
+}
+function applyRecordEdit(sessionId,id,input){
+ const s=state.sessions.find(x=>x.id===sessionId),r=s?.active?.id===id?s.active:s?.records.find(x=>x.id===id);
+ if(!r)throw Error('Kayıt artık bulunamadı.');
+ if(input.wasActive!==(r.end===null))throw Error('Kayıt durumu değişti. Pencereyi kapatıp tekrar aç.');
+ const a=input.activityId?state.activities.find(a=>a.id===input.activityId):null;
+ if(input.activityId&&!a)throw Error('Seçilen faaliyet artık bulunamadı.');
+ const selected=input.categoryChoice,c=selected==='original'?(a?category(a.cat):null):state.categories.find(c=>'cat:'+c.id===selected);
+ if(selected!=='original'&&!c)throw Error('Kategori bulunamadı.');
+ let start=r.start,end=r.end;
+ if(!input.wasActive){
+  start=editTimeValue(input.start,r.start);end=editTimeValue(input.end,r.end);
+  if(start!==r.start||end!==r.end){
+   if(end<=start)throw Error('Bitiş, başlangıçtan sonra olmalı.');
+   if(start<s.start||end>(s.end??ts()))throw Error('Kayıt saatleri vardiya süresi içinde olmalı.');
+   if(s.records.some(x=>x.id!==id&&start<x.end&&end>x.start)||s.active&&end>s.active.start)throw Error('Bu zaman aralığı başka bir faaliyetle çakışıyor.');
+  }
+ }
+ if(a)Object.assign(r,{activityId:a.id,name:a.name,...activityVisual(a)});
+ if(c){r.cat=c.id;r.categorySnapshot=snapshot(c);if(!a||a.cat!==c.id){r.color=c.color;r.icon=c.icon}}
+ r.note=input.note;r.start=start;r.end=end;
+ if(!input.wasActive)s.records.sort((x,y)=>x.start-y.start||x.end-y.end);
+ filter='all';searchText='';save();render();if(storageOK)toast(input.wasActive?'Faaliyet düzeltildi; sayaç devam ediyor.':'Kayıt güncellendi. Analiz yeniden hesaplandı.');
+ return r;
+}
 function editRecord(id){
- let s=tab==='live'?current():viewed();if(!s)return;let r=s.active?.id===id?s.active:s.records.find(r=>r.id===id);if(!r)return;
- const opts=state.activities.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join('');
- modal('Kaydı düzenle','<p class="small muted">'+date(r.start)+' · '+time(r.start)+' – '+(r.end===null?'Aktif':time(r.end))+'</p>'+field('Faaliyet','<select id="editActivity"><option value="">Mevcut: '+esc(r.name)+'</option>'+opts+'</select>')+field('Kategori','<select id="editCat"><option value="original">Mevcut: '+esc(recordCat(r).name)+'</option>'+state.categories.map(c=>'<option value="cat:'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select>')+field('Not / açıklama','<textarea id="editNote" maxlength="3000">'+esc(r.note)+'</textarea>'),'Kaydet',()=>{
-  const a=state.activities.find(a=>a.id===val('editActivity')),selected=val('editCat'),c=selected==='original'?null:state.categories.find(c=>'cat:'+c.id===selected);
-  if(selected!=='original'&&!c)throw Error('Kategori bulunamadı.');
-  if(a)Object.assign(r,{activityId:a.id,name:a.name,...activityVisual(a)});
-  if(c){r.cat=c.id;r.categorySnapshot=snapshot(c);if(!a||a.cat!==c.id){r.color=c.color;r.icon=c.icon}}
-  r.note=val('editNote');save();render();toast('Kayıt güncellendi');
+ const s=recordSession();if(!s)return;const r=s.active?.id===id?s.active:s.records.find(r=>r.id===id);if(!r)return;
+ const wasActive=r.end===null,sessionId=s.id;
+ const opts=state.activities.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+' · '+esc(category(a.cat).name)+'</option>').join('');
+ const timeBody=wasActive?'<div class="correction-info"><span>Başlangıç: '+date(r.start)+' · '+time(r.start)+'</span><b data-live-duration="'+r.start+'">'+duration(ts()-r.start)+'</b><p>Yanlış seçilen faaliyet düzeltilir. Başlangıç saati ve geçen süre korunur; sayaç durmaz.</p></div>':'<div class="grid2 record-times">'+field('Başlangıç','<input id="editStart" type="datetime-local" step="1" required value="'+esc(localDateTime(r.start))+'">')+field('Bitiş','<input id="editEnd" type="datetime-local" step="1" required value="'+esc(localDateTime(r.end))+'">')+'</div><p class="small muted">Saatleri değiştirmezsen mevcut süre korunur. Değiştirirsen analiz güncellenir.</p>';
+ modal(wasActive?'Aktif faaliyeti düzelt':'Kaydı düzenle',timeBody+field('Faaliyet','<select id="editActivity"><option value="">Mevcut: '+esc(r.name)+'</option>'+opts+'</select>')+field('Kategori','<select id="editCat"><option value="original">Mevcut: '+esc(recordCat(r).name)+'</option>'+state.categories.map(c=>'<option value="cat:'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select>')+field('Not / açıklama','<textarea id="editNote" maxlength="3000">'+esc(r.note)+'</textarea>'),wasActive?'Düzelt ve devam et':'Kaydet',()=>{
+  applyRecordEdit(sessionId,id,{wasActive,activityId:val('editActivity'),categoryChoice:val('editCat'),note:val('editNote'),start:wasActive?'':val('editStart'),end:wasActive?'':val('editEnd')});
  });
- $('editActivity').onchange=()=>{const a=state.activities.find(a=>a.id===val('editActivity'));if(a)$('editCat').value='cat:'+a.cat};
+ $('editActivity').onchange=()=>{const a=state.activities.find(a=>a.id===val('editActivity'));$('editCat').value=a?'cat:'+a.cat:'original'};
 }
 function confirmSessionDelete(id){
  const s=state.sessions.find(x=>x.id===id);if(!s)return;
@@ -274,14 +304,14 @@ function confirmSessionDelete(id){
  const backupButton=$('modalActions').querySelector('[data-backup-now]');if(backupButton)backupButton.onclick=backup;
 }
 function confirmRecordDelete(id){
- const s=viewed();if(!s)return;const active=s.active?.id===id,r=active?s.active:s.records.find(r=>r.id===id);if(!r)return;
+ const s=recordSession();if(!s)return;const active=s.active?.id===id,r=active?s.active:s.records.find(r=>r.id===id);if(!r)return;
  const sessionId=s.id,snapshotDuration=duration((r.end??ts())-r.start);
  const body='<p><b>'+esc(r.name)+'</b><br><span class="muted">'+date(r.start)+' · '+time(r.start)+' · '+snapshotDuration+'</span></p><p>Bu faaliyet kaydı ve varsa notu kalıcı olarak silinecek. Silinen süre analizde kayıtsız süre olarak kalır; vardiya süresi değişmez.</p>'+(active?'<div class="notice">Bu aktif kayıt. Silince mevcut faaliyet sayacı durur; vardiya açık kalır. Yeni bir faaliyet seçerek kayda devam edebilirsin.</div>':'');
  modal('Faaliyet kaydını sil',body,'Sil',()=>{
   const target=state.sessions.find(x=>x.id===sessionId);if(!target)throw Error('Vardiya artık bulunamadı.');
   if(target.active?.id===id)target.active=null;
   else {const i=target.records.findIndex(x=>x.id===id);if(i<0)throw Error('Kayıt artık bulunamadı.');target.records.splice(i,1)}
-  save();render();if(storageOK)toast('Faaliyet kaydı silindi.');
+  filter='all';searchText='';save();render();if(storageOK)toast('Faaliyet kaydı silindi. Analiz güncellendi.');
  });
  const submit=$('modalActions').querySelector('button[type="submit"]');if(submit){submit.classList.remove('primary');submit.classList.add('danger')}
 }
@@ -295,14 +325,45 @@ function confirmNoteDelete(id){
 }
 function csvCell(x){let s=String(x??'');if(/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 function download(filename,text,type){const blob=new Blob([text],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
-function exportCSV(){const s=viewed();if(!s)return toast('Aktarılacak vardiya yok');let rows=[['Operatör','Gözlemci','Vardiya','Tarih','Başlangıç','Bitiş','Faaliyet','Kategori','Süre (sn)','Süre (dk)','Not','Durum']];getRecords(s).forEach(r=>rows.push([s.operator,s.observer,s.shift,date(r.start),time(r.start),time(r.end),r.name,recordCat(r).name,Math.floor((r.end-r.start)/1000),((r.end-r.start)/60000).toFixed(2).replace('.',','),r.note,r.active?'Aktif':'Tamamlandı']));s.notes.forEach(n=>rows.push([s.operator,s.observer,s.shift,date(n.time),time(n.time),'','Vardiya notu','','','',n.text,'Not']));download('Vardiya_'+new Date(s.start).toISOString().slice(0,10)+'.csv','\uFEFF'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8');toast('CSV dosyası hazır')}
+const decimal=(n,digits=2)=>Number(n).toFixed(digits).replace('.',',');
+function csvRows(s,now=ts()){
+ const d=stat(s,now),base=[s.operator,s.observer,s.shift],shiftStatus=s.end===null?'Aktif':'Tamamlandı';
+ const header=['Operatör','Gözlemci','Vardiya','Tarih','Başlangıç','Bitiş','Faaliyet / gösterge','Kategori','Süre (sn)','Süre (dk)','Not','Durum','Bölüm','Analiz türü','Vardiya payı (%)','Adet','Oran (%)','Bitiş tarihi'];
+ const pct=ms=>d.total?decimal(100*ms/d.total,1):'';
+ const seconds=ms=>decimal(ms/1000,3),minutes=ms=>decimal(ms/60000);
+ const rows=[header];
+ for(const r of d.records){const c=recordCat(r),ms=r.end-r.start;rows.push([...base,date(r.start),time(r.start),time(r.end),r.name,c.name,seconds(ms),minutes(ms),r.note,r.active?'Aktif (aktarım anı)':'Tamamlandı','Kayıt',ROLES[c.role],pct(ms),'','',''+date(r.end)])}
+ for(const n of s.notes)rows.push([...base,date(n.time),time(n.time),'','Vardiya notu','','','',n.text,'Not','Vardiya notu','','','','','']);
+ const summary=(label,ms=null,{section='Analiz özeti',cat='',role='',count='',ratio='',note=''}={})=>rows.push([...base,date(s.start),time(s.start),time(s.end??now),label,cat,ms===null?'':seconds(ms),ms===null?'':minutes(ms),note,shiftStatus,section,role,ms===null?'':pct(ms),count,ratio,date(s.end??now)]);
+ summary('Toplam vardiya süresi',d.total);
+ summary('Gözlenen süre',d.logged);
+ summary('Üretken süre',d.totals.work);
+ summary('Gerekli destek süresi',d.totals.support);
+ summary('Kayıp / duruş',d.totals.loss);
+ summary('Planlı mola',d.totals.break);
+ summary('Diğer süre',d.totals.other);
+ summary('Kayıtsız süre',d.unlogged);
+ summary('Planlı molalar hariç süre',d.available);
+ summary('Üretken + gerekli destek oranı',null,{ratio:decimal(d.ratio,1),note:'(Üretken + gerekli destek) / (vardiya süresi − planlı mola). OEE değildir.'});
+ summary('Faaliyet kaydı adedi',null,{count:d.records.length});
+ summary('Not adedi',null,{count:notesCount(s)});
+ for(const c of d.groups)summary(c.name,c.ms,{section:'Kategori analizi',cat:c.name,role:ROLES[c.role]});
+ for(const b of d.by)summary(b.name,b.ms,{section:'Faaliyet analizi',cat:b.category,role:ROLES[b.role],count:b.count});
+ return rows;
+}
+function exportCSV(){
+ const s=viewed();if(!s)return toast('Aktarılacak vardiya yok');
+ const now=ts(),rows=csvRows(s,now),filename='Vardiya_'+date(s.start).split('.').reverse().join('-')+'_Analiz.csv';
+ download(filename,'\uFEFF'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8');
+ toast('Kayıtlar ve analiz CSV dosyasında hazır.');
+}
 function backup(){download('Vardiya_Yedek_'+date(ts()).replace(/\./g,'-')+'.json',JSON.stringify(state,null,2),'application/json');toast('Yedek dosyası hazır')}
 $('importFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const data=validateState(JSON.parse(await f.text()));modal('Yedeği geri yükle','<p>Bu işlem cihazdaki mevcut kayıtları <strong>yedek dosyasındaki verilerle değiştirir.</strong> Önce mevcut verilerini yedeklemeni öneririz.</p><p>'+data.sessions.length+' vardiya ve '+data.activities.length+' faaliyet seçeneği yüklenecek.</p>','Geri yükle',()=>{state=data;viewId=null;save();tab='live';render();toast('Yedek geri yüklendi')},'<button type="button" class="button" data-backup-now>Mevcut veriyi yedekle</button>');document.querySelector('[data-backup-now]').onclick=backup}catch(err){toast('Yükleme hatası: '+err.message)}});
 function installHelp(){modal('Ana ekrana ekle','<p><b>iPhone / Safari:</b> Uygulamayı Safari’de aç. Paylaş menüsünden “Ana Ekrana Ekle” seç.</p><p><b>Android / Chrome:</b> Üç nokta menüsünden “Uygulamayı yükle” veya “Ana ekrana ekle” seç.</p><div class="notice">Ana ekrandan açılan uygulamada ilk kullanımdan önce kısa bir test kaydı yap. Tarayıcı/telefon verileri temizlenirse kayıtlar silinebilir; JSON yedeği al.</div>','Tamam',()=>{});}
-function changeTab(newTab){tab=newTab;searchText='';filter='all';if(newTab==='live')viewId=current()?.id||null;render();window.scrollTo({top:0,behavior:'instant'})}
+function changeTab(newTab){tab=newTab;searchText='';filter='all';if(newTab==='live')viewId=current()?.id||null;render();const scroll=$('scrollArea');if(scroll)scroll.scrollTop=0;else window.scrollTo({top:0})}
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
- if(b.dataset.tab){viewId=current()?.id||viewId;changeTab(b.dataset.tab);return}
+ if(b.dataset.tab){changeTab(b.dataset.tab);return}
  if(b.dataset.activity){switchActivity(b.dataset.activity);return}
  if(b.dataset.edit){editRecord(b.dataset.edit);return}
  if(b.dataset.recordDelete){confirmRecordDelete(b.dataset.recordDelete);return}

@@ -10,17 +10,19 @@
 <meta name="description" content="CNC operatörü faaliyet ve süre gözlemi">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=7">
 </head>
 <body>
 <div class="shell">
+<div class="scroll-area" id="scrollArea">
 <header><div class="brand"><div class="mark">V<span></span></div><div><b>VARDİYA</b><small>CNC GÖLGELEME</small></div></div><div class="storage" id="storageState"><i></i> Cihazda kayıtlı</div></header>
 <main id="main"></main>
+</div>
 <nav aria-label="Ana menü"><button data-tab="live" class="selected"><span>◉</span>Gözlem</button><button data-tab="logs"><span>☷</span>Kayıtlar</button><button data-tab="report"><span>▥</span>Analiz</button><button data-tab="settings"><span>⚙</span>Ayarlar</button></nav>
 </div>
 <dialog id="modal"><form id="modalForm"><div class="modal-head"><h2 id="modalTitle"></h2><button type="button" class="icon-btn" id="modalClose" aria-label="Kapat">×</button></div><div id="modalBody"></div><div class="modal-actions" id="modalActions"></div></form></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
-<script src="./app.js" defer></script>
+<script src="./app.js?v=7" defer></script>
 </body>
 </html>
